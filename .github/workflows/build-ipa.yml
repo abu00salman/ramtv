@@ -114,9 +114,26 @@ jobs:
           name: macos
           path: dist/*
 
+  tizen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Samsung TV app
+        run: node --test tizen/test/*.test.js
+      - name: Package Samsung TV app (unsigned wgt)
+        run: bash tizen/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tizen
+          path: dist/*
+          if-no-files-found: error
+
   release:
-    needs: [quality, ios, android, windows, macos]
-    if: ${{ success() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/development/tv-') || startsWith(github.ref, 'refs/heads/development/ios-')) }}
+    needs: [quality, ios, android, windows, macos, tizen]
+    if: ${{ success() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/development/tv-') || startsWith(github.ref, 'refs/heads/development/ios-') || startsWith(github.ref, 'refs/heads/development/tizen-')) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest

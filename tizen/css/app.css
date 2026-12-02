@@ -1,0 +1,106 @@
+/* RaM tv for Samsung TV — designed at 1920×1080, read from the sofa. */
+:root {
+  --bg: #07090f;
+  --panel: #10141f;
+  --card: #161b28;
+  --text: #f2f4f8;
+  --muted: #9aa3b5;
+  --accent: #0057ff;
+  --focus: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 1920px; height: 1080px; overflow: hidden;
+  color: var(--text);
+  font-family: "Samsung One", "SamsungOneArabic", "Tizen Sans", "Noto Sans Arabic", system-ui, sans-serif;
+  font-size: 30px;
+}
+body { background: var(--bg); }
+[hidden] { display: none !important; }
+#av-player, #video { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 1920px; height: 1080px; background: #000; }
+#video { object-fit: contain; }
+body:not(.playing) #video { visibility: hidden; }
+/* While a channel plays, the page is see-through so the TV's video plane shows. */
+body.playing, body.playing .player { background: transparent; }
+[dir="rtl"] .count { right: auto; left: 48px; }
+
+/* ---- home ---- */
+.home { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; background: linear-gradient(135deg, #0b1020 0%, #07090f 60%); }
+.side { width: 420px; padding: 40px 24px; background: rgba(16, 20, 31, .9); overflow: hidden; }
+.brand { display: flex; align-items: center; font-size: 40px; font-weight: 800; margin: 0 16px 36px; }
+.brand img { margin: 0 16px; width: 64px; height: 64px; border-radius: 16px; }
+.side-item { display: flex; align-items: center; padding: 16px 22px; margin: 6px 0; border-radius: 18px;
+  color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .12s, transform .12s; }
+.side-item .ico { margin: 0 18px 0 0; width: 34px; text-align: center; }
+.side-item.selected { color: var(--text); background: rgba(255, 255, 255, .06); }
+.side-item.focus { background: var(--accent); color: #fff; transform: scale(1.03); }
+
+.grid { flex: 1; padding: 40px 48px; overflow: hidden; }
+.search { display: flex; align-items: center; height: 84px; padding: 0 28px; border-radius: 42px;
+  background: var(--card); color: var(--muted); border: 3px solid transparent; margin-bottom: 36px; }
+.search span { margin: 0 16px; }
+.search input { flex: 1; background: none; border: 0; outline: 0; color: var(--text); font: inherit; }
+.search.focus { border-color: var(--focus); }
+.cards { display: grid; grid-template-columns: repeat(5, 1fr); grid-gap: 28px; }
+.card { background: var(--card); border-radius: 24px; padding: 18px; height: 272px; border: 4px solid transparent;
+  transition: transform .12s, border-color .12s, box-shadow .12s; }
+.card.focus { border-color: var(--focus); transform: scale(1.06); box-shadow: 0 18px 40px rgba(0, 0, 0, .55); }
+.logo { position: relative; height: 150px; border-radius: 16px; background: #0d111b; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; }
+.logo img { max-width: 86%; max-height: 82%; object-fit: contain; position: relative; z-index: 1; }
+.logo .fallback { position: absolute; font-size: 56px; font-weight: 800; color: #2b3348; }
+.title { margin-top: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { margin-top: 4px; color: var(--muted); font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heart { color: #ff3b5c; margin: 0 8px; }
+.count { position: fixed; bottom: 28px; right: 48px; color: var(--muted); font-size: 24px; }
+.empty { color: var(--muted); padding: 80px; text-align: center; }
+.welcome { text-align: center; padding-top: 180px; }
+.welcome img { width: 180px; height: 180px; border-radius: 40px; }
+.welcome p { color: var(--muted); max-width: 1000px; margin: 20px auto 40px; line-height: 1.6; }
+.btn { display: inline-block; padding: 20px 56px; border-radius: 40px; background: var(--card); font-weight: 700; }
+.btn.focus, .focus.btn { background: var(--accent); color: #fff; }
+
+/* ---- setup ---- */
+.setup { position: fixed; top: 0; left: 0; right: 0; bottom: 0; padding: 80px 300px; background: var(--bg); }
+.setup h1 { margin: 0 0 40px; }
+.field { display: flex; align-items: center; padding: 18px 28px; margin: 14px 0; border-radius: 20px;
+  background: var(--card); border: 3px solid transparent; }
+.field label { margin: 0 30px; width: 260px; color: var(--muted); }
+.field input { flex: 1; background: #0b0f18; border: 0; border-radius: 12px; padding: 14px 18px; color: var(--text); font: inherit; }
+.field.focus { border-color: var(--focus); }
+.seg span { padding: 10px 26px; border-radius: 24px; color: var(--muted); }
+.seg span.on { background: var(--accent); color: #fff; }
+
+/* ---- player ---- */
+.player { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
+.status { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); padding: 18px 36px;
+  border-radius: 40px; background: rgba(0, 0, 0, .7); opacity: 0; transition: opacity .2s; }
+.status.show { opacity: 1; }
+.status.err { background: rgba(160, 20, 40, .85); max-width: 1200px; text-align: center; }
+.info { position: fixed; left: 60px; right: 60px; bottom: 50px; display: flex; align-items: center;
+  padding: 30px 40px; border-radius: 32px; background: rgba(10, 13, 22, .88); opacity: 0; transform: translateY(30px);
+  transition: opacity .25s, transform .25s; }
+.info.show { opacity: 1; transform: none; }
+.info-logo { width: 200px; height: 120px; border-radius: 18px; background: #0d111b; display: flex; align-items: center; justify-content: center; }
+.info-logo img { max-width: 88%; max-height: 82%; object-fit: contain; }
+.info-body { flex: 1; min-width: 0; margin: 0 32px; }
+.info-title { font-size: 44px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info-epg { margin-top: 10px; }
+.info-epg .muted, .hint { color: var(--muted); }
+.hint { margin-top: 12px; font-size: 22px; }
+.bar { height: 8px; width: 520px; border-radius: 4px; background: rgba(255, 255, 255, .2); margin-top: 8px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.clock { font-size: 48px; font-weight: 800; }
+
+/* ---- panels and messages (over any screen) ---- */
+.panel { position: fixed; top: 0; bottom: 0; right: 0; width: 640px; padding: 50px 30px; background: rgba(10, 13, 22, .96);
+  transform: translateX(100%); transition: transform .2s; z-index: 5; }
+[dir="rtl"] .panel { right: auto; left: 0; transform: translateX(-100%); }
+.panel.show, [dir="rtl"] .panel.show { transform: none; }
+.panel h2 { margin: 0 20px 30px; }
+.panel .row { padding: 20px 26px; border-radius: 18px; margin: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel .row.current { color: var(--accent); font-weight: 700; }
+.panel .row.focus { background: var(--accent); color: #fff; }
+.toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); padding: 18px 36px; border-radius: 40px;
+  background: rgba(30, 34, 48, .95); opacity: 0; transition: opacity .2s; z-index: 6; }
+.toast.show { opacity: 1; }
