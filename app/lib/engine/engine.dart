@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_tizen/flutter_tizen.dart' as tizen;
 
-import 'avplay_engine.dart';
+import 'tizen_engine.dart';
 import 'media_kit_engine.dart';
 
 /// One audio, subtitle or video track, whatever engine plays it.
@@ -98,8 +98,8 @@ abstract class PlaybackEngine {
   /// The video surface. [fit] follows the player's aspect setting.
   Widget view({Key? key, required BoxFit fit});
 
-  /// Samsung TVs (Tizen) use AVPlay; everything else uses media_kit (libmpv).
+  /// Samsung TVs (Tizen) use the Tizen media player; everything else uses media_kit (libmpv).
   static bool get usesAvplay => tizen.isTizen;
 
-  static PlaybackEngine create() => usesAvplay ? AvplayEngine() : MediaKitEngine();
+  static PlaybackEngine create() => usesAvplay ? TizenEngine() : MediaKitEngine();
 }
