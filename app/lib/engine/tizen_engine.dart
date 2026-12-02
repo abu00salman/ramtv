@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart' as vp;
+import 'package:video_player_videohole/video_player.dart' as vp;
+import 'package:video_player_videohole/video_player_platform_interface.dart' as vpi;
 
 import 'engine.dart';
 
@@ -16,10 +17,10 @@ class TizenEngine extends PlaybackEngine {
 
   vp.VideoPlayerController? get _c => _current.value;
 
-  static vp.VideoFormat? _formatHint(String url) {
+  static vpi.VideoFormat? _formatHint(String url) {
     final u = url.toLowerCase();
-    if (u.contains('.m3u8')) return vp.VideoFormat.hls;
-    if (u.contains('.mpd')) return vp.VideoFormat.dash;
+    if (u.contains('.m3u8')) return vpi.VideoFormat.hls;
+    if (u.contains('.mpd')) return vpi.VideoFormat.dash;
     return null;
   }
 
@@ -41,7 +42,7 @@ class TizenEngine extends PlaybackEngine {
       ..track = const ESelected();
     sink.buffering.add(true);
 
-    final c = vp.VideoPlayerController.networkUrl(Uri.parse(url),
+    final c = vp.VideoPlayerController.network(url,
         formatHint: _formatHint(url), httpHeaders: headers);
     c.addListener(_onValue);
     _current.value = c;
@@ -68,9 +69,9 @@ class TizenEngine extends PlaybackEngine {
       state.buffering = buf;
       sink.buffering.add(buf);
     }
-    if (v.duration != state.duration) {
-      state.duration = v.duration;
-      sink.duration.add(v.duration);
+    if (v.duration.end != state.duration) {
+      state.duration = v.duration.end;
+      sink.duration.add(v.duration.end);
     }
     if (v.size.width > 0) {
       state.width = v.size.width.round();
