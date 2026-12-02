@@ -69,6 +69,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   final FocusNode _rootFocus = FocusNode();
   final Map<String, FocusNode> _nodes = {};
+  /// Last engine error, shown on Samsung TVs to make failures diagnosable.
+  String? _lastError;
   final List<StreamSubscription<dynamic>> _subs = [];
 
   // Progress is kept in notifiers so the whole player is not rebuilt on every tick.
@@ -339,8 +341,60 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (req.isEpisode) _zap(1);
   }
 
+  static bool _isArrow(LogicalKeyboardKey k) =>
+      k == LogicalKeyboardKey.arrowLeft ||
+      k == LogicalKeyboardKey.arrowRight ||
+      k == LogicalKeyboardKey.arrowUp ||
+      k == LogicalKeyboardKey.arrowDown;
+
+  /// Control rows top to bottom, in layout order (the first child sits at the
+  /// start side, i.e. the right in Arabic).
+  static const List<List<String>> _rows = [
+    ['back'],
+    ['seek'],
+    ['prev', 'prevch', 'rew', 'play', 'fwd', 'next'],
+    ['channels', 'guide', 'audio', 'subs', 'quality', 'aspect', 'speed', 'fav', 'fullscreen'],
+  ];
+
+  /// Moves focus between the player's buttons with the remote's arrows. Done here
+  /// rather than by Flutter's directional traversal, which misses buttons on some TVs.
+  KeyEventResult _moveFocus(LogicalKeyboardKey k) {
+    final rows = [
+      for (final r in _rows)
+        [for (final id in r) if (_nodes[id]?.context != null) id]
+    ].where((r) => r.isNotEmpty).toList();
+    final f = FocusManager.instance.primaryFocus;
+    var ri = -1, ci = -1;
+    for (var i = 0; i < rows.length && ri < 0; i++) {
+      final j = rows[i].indexWhere((id) => identical(_nodes[id], f));
+      if (j >= 0) {
+        ri = i;
+        ci = j;
+      }
+    }
+    if (ri < 0) return KeyEventResult.ignored;
+    if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
+      if (rows[ri][ci] == 'seek') return KeyEventResult.ignored; // the scrub bar seeks
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final forward = (k == LogicalKeyboardKey.arrowRight) != rtl;
+      final nj = ci + (forward ? 1 : -1);
+      if (nj >= 0 && nj < rows[ri].length) _nodes[rows[ri][nj]]!.requestFocus();
+      return KeyEventResult.handled;
+    }
+    final ni = ri + (k == LogicalKeyboardKey.arrowDown ? 1 : -1);
+    if (ni < 0 || ni >= rows.length) return KeyEventResult.handled;
+    final from = rows[ri], to = rows[ni];
+    final pos = from.length == 1 ? 0.5 : ci / (from.length - 1);
+    final playAt = to.indexOf('play');
+    // From the top bar, land on Play rather than the row's middle.
+    final nj = from.length == 1 && playAt >= 0 ? playAt : (pos * (to.length - 1)).round();
+    _nodes[to[nj]]!.requestFocus();
+    return KeyEventResult.handled;
+  }
+
   void _onError(String e) {
     Perf.error();
+    _lastError = e;
     if (req.isLive) {
       _scheduleReconnect();
     } else if (mounted) {
@@ -348,7 +402,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() {
         _failed = true;
         _message = t(
-            'Stream unavailable. Check your connection or try another channel.');
+                'Stream unavailable. Check your connection or try another channel.') +
+            (PlaybackEngine.usesAvplay && _lastError != null ? '\n$_lastError' : '');
       });
     }
   }
@@ -363,14 +418,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() {
         _failed = true;
         _message = t(
-            'Stream unavailable. Check your connection or try another channel.');
+                'Stream unavailable. Check your connection or try another channel.') +
+            (PlaybackEngine.usesAvplay && _lastError != null ? '\n$_lastError' : '');
       });
       return;
     }
     _retries++;
     setState(() {
       _failed = false;
-      _message = '${t('Reconnecting')}... ($_retries/6)';
+      _message = '${t('Reconnecting')}... ($_retries/6)' +
+          (PlaybackEngine.usesAvplay && _lastError != null ? '\n$_lastError' : '');
     });
     final generation = _generation;
     final request = req;
@@ -840,6 +897,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     if (_controlsVisible) {
       _restartHide();
+      if (_isArrow(k) && _moveFocus(k) == KeyEventResult.handled) {
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
 

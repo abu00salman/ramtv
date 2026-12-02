@@ -42,11 +42,14 @@ class AvplayEngine extends PlaybackEngine {
       ..track = const ESelected();
     sink.buffering.add(true);
 
-    final c = av.VideoPlayerController.network(url, httpHeaders: headers, formatHint: _formatHint(url));
+    // AVPlay's own User-Agent works with IPTV servers; a custom header is not passed.
+    final c = av.VideoPlayerController.network(url, formatHint: _formatHint(url));
     c.addListener(_onValue);
     _current.value = c;
     try {
-      await c.initialize();
+      // A stream that never answers must not leave the spinner forever.
+      await c.initialize().timeout(const Duration(seconds: 20),
+          onTimeout: () => throw Exception('AVPlay: no response from the stream (20 s)'));
       if (_c != c) return;
       // Start live streams after ~2 s of data instead of a long pre-buffer.
       try {
@@ -57,7 +60,7 @@ class AvplayEngine extends PlaybackEngine {
       await c.play();
       await _loadTracks(c);
     } catch (e) {
-      if (_c == c) sink.error.add(e.toString());
+      if (_c == c) sink.error.add('AVPlay: $e');
     }
   }
 
