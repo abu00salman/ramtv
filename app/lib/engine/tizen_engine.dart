@@ -49,7 +49,7 @@ class TizenEngine extends PlaybackEngine {
       await c.initialize().timeout(const Duration(seconds: 25),
           onTimeout: () => throw Exception('no response from the stream (25 s)'));
       if (_c != c) return;
-      await c.play();
+      await _safe(c.play);
     } catch (e) {
       if (_c == c) sink.error.add('Player: $e');
     }
@@ -82,14 +82,29 @@ class TizenEngine extends PlaybackEngine {
       sink.completed.add(true);
     }
     final err = v.errorDescription;
-    if (err != null && err != _lastError) {
+    if (err != null && err != _lastError && !_ignorable(err)) {
       _lastError = err;
       sink.error.add(err);
     }
   }
 
+  /// Live streams on the TV refuse a playback-rate change ("Function not
+  /// implemented"); video_player sets the rate inside play(). Not a failure.
+  static bool _ignorable(Object e) => '$e'.contains('playback_rate');
+
+  static Future<void> _safe(Future<void> Function() f) async {
+    try {
+      await f();
+    } catch (e) {
+      if (!_ignorable(e)) rethrow;
+    }
+  }
+
   @override
-  Future<void> play() async => _c?.play();
+  Future<void> play() async {
+    final c = _c;
+    if (c != null) await _safe(c.play);
+  }
   @override
   Future<void> pause() async => _c?.pause();
   @override
@@ -101,7 +116,10 @@ class TizenEngine extends PlaybackEngine {
   @override
   Future<void> setVideoTrack(ETrack t) async {}
   @override
-  Future<void> setRate(double rate) async => _c?.setPlaybackSpeed(rate);
+  Future<void> setRate(double rate) async {
+    final c = _c;
+    if (c != null) await _safe(() => c.setPlaybackSpeed(rate));
+  }
 
   @override
   Future<void> dispose() async {
