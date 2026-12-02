@@ -6,6 +6,7 @@ import '../models.dart';
 import '../store.dart';
 import '../strings.dart';
 import '../text_utils.dart';
+import '../device_profile.dart';
 import '../lan_add.dart';
 import '../theme.dart';
 import 'dpad.dart';
@@ -802,8 +803,9 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final tvLike =
-        defaultTargetPlatform == TargetPlatform.android && MediaQuery.of(context).size.width >= 900;
+    // TVs (Android TV and Samsung/Tizen) offer adding a source from the phone by QR code.
+    final tvLike = DeviceProfile.isTelevision ||
+        (defaultTargetPlatform == TargetPlatform.android && MediaQuery.of(context).size.width >= 900);
     if (tvLike && !_lanStarted) {
       _lanStarted = true;
       _lan.onAdded = () {
