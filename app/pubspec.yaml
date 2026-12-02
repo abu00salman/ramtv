@@ -22,6 +22,9 @@ dependencies:
   qr_flutter: ^4.1.0
   flutter_tizen: ^0.2.7
   video_player_avplay: ^0.8.23
+  shared_preferences_tizen: ^2.3.5
+  path_provider_tizen: ^2.3.3
+  wakelock_plus_tizen: ^2.1.5
 
 dev_dependencies:
   flutter_test:
