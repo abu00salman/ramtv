@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit_video/media_kit_video.dart' show VideoState, toggleFullscreen;
+import '../engine/engine.dart';
+import '../engine/media_kit_engine.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../epg.dart';
 import '../models.dart';
@@ -58,11 +59,13 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  late final Player player;
-  late final VideoController controller;
+  late final PlaybackEngine player;
   late PlayRequest req;
   final GlobalKey _videoKey = GlobalKey();
-  VideoState? _videoState;
+  VideoState? get _videoState {
+    final p = player;
+    return p is MediaKitEngine ? p.videoState : null;
+  }
 
   final FocusNode _rootFocus = FocusNode();
   final Map<String, FocusNode> _nodes = {};
@@ -130,8 +133,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _aspect = _Aspect.values
         .firstWhere((a) => a.name == saved, orElse: () => _Aspect.fit);
     _showHint = store.prefs.getBool('hint.player') != true;
-    player = Player();
-    controller = VideoController(player);
+    player = PlaybackEngine.create();
     WakelockPlus.enable();
 
     _subs.add(player.stream.playing.listen((v) {
@@ -295,10 +297,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await _operations.run(generation, () async {
         _opening = true;
         try {
-          await player.open(
-            Media(r.url, httpHeaders: const {'User-Agent': 'RaMtv/1.0'}),
-            play: true,
-          );
+          await player.open(r.url, headers: const {'User-Agent': 'RaMtv/1.0'});
         } finally {
           _opening = false;
         }
@@ -443,7 +442,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   // ------------------------------------------------------------ track preferences
 
-  void _applyTrackPrefs(Tracks tracks) {
+  void _applyTrackPrefs(ETracks tracks) {
     if (_prefsApplied) return;
     final audioPref = store.prefs.getString('pref.audio');
     final subPref = store.prefs.getString('pref.sub');
@@ -459,7 +458,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     if (subPref != null) {
       if (subPref == 'off') {
-        player.setSubtitleTrack(SubtitleTrack.no());
+        player.setSubtitleTrack(ETrack.no());
         any = true;
       } else {
         for (final s in tracks.subtitle) {
@@ -915,10 +914,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       defaultTargetPlatform == TargetPlatform.macOS ||
       defaultTargetPlatform == TargetPlatform.linux;
 
-  Widget _captureVideoState(VideoState state) {
-    _videoState = state;
-    return const SizedBox.shrink();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1059,13 +1054,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Widget _videoBox() {
     final mode = _browsing ? _Aspect.fit : _aspect;
-    final v = Video(
-      key: _videoKey,
-      controller: controller,
-      fit: _fitOf(mode),
-      fill: Colors.black,
-      controls: _captureVideoState,
-    );
+    final v = player.view(key: _videoKey, fit: _fitOf(mode));
     switch (mode) {
       case _Aspect.zoom:
         return Transform.scale(scale: 1.2, child: v);

@@ -8,3 +8,4 @@ app/macos/
 dist/
 **/__pycache__/
 *.log
+app/tizen/

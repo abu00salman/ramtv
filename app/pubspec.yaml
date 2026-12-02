@@ -20,6 +20,8 @@ dependencies:
   path_provider: ^2.1.2
   wakelock_plus: ^1.2.4
   qr_flutter: ^4.1.0
+  flutter_tizen: ^0.2.7
+  video_player_avplay: ^0.8.23
 
 dev_dependencies:
   flutter_test:

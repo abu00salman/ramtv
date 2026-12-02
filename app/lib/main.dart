@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
+import 'engine/engine.dart';
 import 'store.dart';
 import 'device_profile.dart';
 import 'perf.dart';
@@ -10,7 +11,8 @@ import 'ui/screens.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Perf.startFrameMonitor();
-  MediaKit.ensureInitialized();
+  // Samsung TVs play through AVPlay; libmpv is not available there.
+  if (!PlaybackEngine.usesAvplay) MediaKit.ensureInitialized();
   await DeviceProfile.initialize();
   await store.init();
   themeController.load(store.prefs);
