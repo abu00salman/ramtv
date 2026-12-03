@@ -52,6 +52,15 @@ class TizenEngine extends PlaybackEngine {
       if (_c != c) return;
       await _safe(c.play);
     } catch (e) {
+      if (_ignorable(e)) {
+        // The TV can't change speed on this stream; the video still plays.
+        if (_c == c) {
+          try {
+            await _safe(c.play);
+          } catch (_) {}
+        }
+        return;
+      }
       if (_c == c) sink.error.add('Player: $e');
     }
   }
