@@ -139,6 +139,8 @@ struct PlayerScreen: View {
     @State private var probing: Bool
     @State private var onAir: EpgEntry?
     @State private var errorText: String?
+    /// When the sleep timer closes the player, or nil when it is off.
+    @State private var sleepAt: Date?
 
     init(req: PlayRequest) {
         _req = State(initialValue: req)
@@ -215,6 +217,15 @@ struct PlayerScreen: View {
         .tint(.white)
         .preferredColorScheme(.dark)
         .onAppear { PlayerHub.shared.finishRestore() }
+        .task(id: sleepAt) {
+            guard let at = sleepAt else { return }
+            let wait = max(0, at.timeIntervalSinceNow)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            if !Task.isCancelled, sleepAt == at {
+                PlayerHub.shared.release()
+                dismiss()
+            }
+        }
         .sheet(isPresented: $showList) {
             ChannelPickerSheet(currentId: req.item?.id) { item in
                 if let r = store.jump(to: item) { switchTo(r) }
@@ -250,6 +261,30 @@ struct PlayerScreen: View {
         .buttonStyle(.plain)
     }
 
+    private var sleepMenu: some View {
+        Menu {
+            Picker(t("Sleep timer"), selection: Binding<Int>(
+                get: { sleepAt.map { max(1, Int(($0.timeIntervalSinceNow / 60).rounded(.up))) } ?? 0 },
+                set: { m in sleepAt = m == 0 ? nil : Date().addingTimeInterval(Double(m) * 60) })) {
+                Text(t("Off")).tag(0)
+                ForEach([15, 30, 45, 60, 90, 120], id: \.self) { m in
+                    Text("\(m) " + t("min")).tag(m)
+                }
+                if let at = sleepAt {
+                    let left = max(1, Int((at.timeIntervalSinceNow / 60).rounded(.up)))
+                    if ![15, 30, 45, 60, 90, 120].contains(left) { Text("\(left) " + t("min")).tag(left) }
+                }
+            }
+        } label: {
+            Image(systemName: sleepAt == nil ? "moon.zzz" : "moon.zzz.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(sleepAt == nil ? Color.white : Color.ram)
+                .frame(width: 40, height: 40)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .accessibilityLabel(t("Sleep timer"))
+    }
+
     private var topBar: some View {
         HStack(spacing: 8) {
             barButton("xmark") { dismiss() }.accessibilityLabel(t("Close"))
@@ -276,6 +311,7 @@ struct PlayerScreen: View {
                 }
                 .accessibilityLabel(t("Apple player"))
             }
+            sleepMenu
             VStack(alignment: .leading, spacing: 1) {
                 Text(req.title)
                     .font(.subheadline.weight(.semibold))

@@ -14,6 +14,11 @@ final class AppStore: ObservableObject {
     private var indexCache: (version: Int, index: SearchIndex)?
     @Published var favorites: Set<String> = []
     @Published var recents: [Item] = []
+    /// Ordered item ids the user saved for later (newest first).
+    @Published private(set) var watchLater: [String] = []
+    @Published private(set) var sourceStatus: [UUID: SourceStatus] = [:]
+    /// True until the saved library has been read from disk.
+    @Published private(set) var restoring = true
     @Published var loading = false
     @Published var error: String?
     @Published var nowPlaying: PlayRequest?
@@ -32,10 +37,25 @@ final class AppStore: ObservableObject {
         favorites = Set(defaults.stringArray(forKey: "favorites") ?? [])
         if let d = defaults.data(forKey: "recents"),
            let r = try? JSONDecoder().decode([Item].self, from: d) { recents = r }
-        if let cached = loadCache() { setItems(cached) }
+        watchLater = defaults.stringArray(forKey: "watchLater") ?? []
+        if let d = defaults.data(forKey: "sourceStatus"),
+           let m = try? JSONDecoder().decode([String: SourceStatus].self, from: d) {
+            sourceStatus = Dictionary(uniqueKeysWithValues: m.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
+        }
     }
 
+    /// Shows the saved library first (read and indexed off the main thread), then refreshes when stale.
     func bootstrap() async {
+        if items.isEmpty {
+            let url = cacheURL
+            let catalog = await Task.detached(priority: .userInitiated) { () -> Catalog? in
+                guard let d = try? Data(contentsOf: url),
+                      let list = try? JSONDecoder().decode([Item].self, from: d) else { return nil }
+                return Catalog(items: list)
+            }.value
+            if let c = catalog, items.isEmpty { apply(c) }
+        }
+        restoring = false
         guard !sources.isEmpty else { return }
         let age = Date().timeIntervalSince1970 - defaults.double(forKey: "lastRefresh")
         if items.isEmpty || age > 6 * 3600 || defaults.integer(forKey: "dataVersion") != 3 {
@@ -71,6 +91,19 @@ final class AppStore: ObservableObject {
 
     var favoriteItems: [Item] { items.filter { favorites.contains($0.id) } }
 
+    var watchLaterItems: [Item] {
+        let byId = Dictionary(items.lazy.filter { self.watchLater.contains($0.id) }.map { ($0.id, $0) },
+                              uniquingKeysWith: { a, _ in a })
+        return watchLater.compactMap { byId[$0] }
+    }
+
+    func isInWatchLater(_ item: Item) -> Bool { watchLater.contains(item.id) }
+
+    func toggleWatchLater(_ item: Item) {
+        if let i = watchLater.firstIndex(of: item.id) { watchLater.remove(at: i) } else { watchLater.insert(item.id, at: 0) }
+        defaults.set(watchLater, forKey: "watchLater")
+    }
+
     // MARK: Sources
 
     func add(_ s: Source, password: String = "") {
@@ -80,48 +113,105 @@ final class AppStore: ObservableObject {
         Task { await refresh() }
     }
 
-    func addDemo() { add(Source(name: "Demo", type: .demo, url: "")) }
-
     func remove(at offsets: IndexSet) {
-        for i in offsets { Keychain.delete(sources[i].id.uuidString) }
+        let gone = Set(offsets.map { sources[$0].id })
+        for id in gone {
+            Keychain.delete(id.uuidString)
+            sourceStatus[id] = nil
+        }
         sources.remove(atOffsets: offsets)
         saveSources()
-        Task { await refresh() }
+        saveStatus()
+        // Drop only that source's items; the others stay without a network round trip.
+        let rest = items.filter { !gone.contains($0.sourceId) }
+        Task {
+            let c = await Task.detached(priority: .userInitiated) { Catalog(items: rest) }.value
+            apply(c)
+            saveCache()
+        }
     }
 
+    func moveSources(from: IndexSet, to: Int) {
+        sources.move(fromOffsets: from, toOffset: to)
+        saveSources()
+    }
+
+    private var refreshTask: Task<Void, Never>?
+
+    /// Loads every source at the same time. A source that fails keeps its last good items.
     func refresh() async {
-        guard !sources.isEmpty else { setItems([]); saveCache(); return }
+        if let running = refreshTask { await running.value; return }
+        let task = Task { await performRefresh() }
+        refreshTask = task
+        await task.value
+        refreshTask = nil
+    }
+
+    private func performRefresh() async {
+        guard !sources.isEmpty else { apply(.empty); saveCache(); return }
         loading = true
         error = nil
-        var all: [Item] = []
-        for src in sources {
-            do {
-                switch src.type {
-                case .m3u: all += try await loadM3U(src)
-                case .xtream: all += try await XtreamClient(source: src).fetchAll(sourceId: src.id)
-                case .demo: all += Demo.items(sourceId: src.id)
+        let list = sources
+        var loaded: [UUID: [Item]] = [:]
+        var errors: [String] = []
+        await withTaskGroup(of: (Source, Result<SourceLoad, Error>).self) { group in
+            for src in list {
+                group.addTask { (src, await Self.load(src)) }
+            }
+            for await (src, result) in group {
+                var st = sourceStatus[src.id] ?? SourceStatus()
+                st.lastAttempt = Date()
+                switch result {
+                case .success(let r):
+                    loaded[src.id] = r.items
+                    st.lastSuccess = Date()
+                    st.itemCount = r.items.count
+                    st.error = nil
+                    if r.expiry != nil { st.expiry = r.expiry }
+                    if r.maxConnections != nil { st.maxConnections = r.maxConnections }
+                case .failure(let e):
+                    st.error = e.localizedDescription
+                    errors.append("\(src.name): \(e.localizedDescription)")
                 }
-            } catch {
-                self.error = "\(src.name): \(error.localizedDescription)"
+                sourceStatus[src.id] = st
             }
         }
-        setItems(all)
+        let previous = items
+        let order = list.map(\.id)
+        let catalog = await Task.detached(priority: .userInitiated) {
+            Catalog(items: CatalogMerge.merge(previous: previous, loaded: loaded, order: order))
+        }.value
+        apply(catalog)
         saveCache()
-        if error == nil {
+        saveStatus()
+        error = errors.isEmpty ? nil : errors.joined(separator: "\n")
+        if errors.isEmpty {
             defaults.set(Date().timeIntervalSince1970, forKey: "lastRefresh")
             defaults.set(3, forKey: "dataVersion")
         }
         loading = false
     }
 
-    private func loadM3U(_ src: Source) async throws -> [Item] {
+    nonisolated private static func load(_ src: Source) async -> Result<SourceLoad, Error> {
+        do {
+            switch src.type {
+            case .m3u: return .success(SourceLoad(items: try await loadM3U(src)))
+            case .xtream: return .success(try await XtreamClient(source: src).fetchAll(sourceId: src.id))
+            case .demo: return .success(SourceLoad(items: Demo.items(sourceId: src.id)))
+            }
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    nonisolated private static func loadM3U(_ src: Source) async throws -> [Item] {
         guard let u = makeURL(src.url) else { throw URLError(.badURL) }
         var req = URLRequest(url: u, timeoutInterval: 90)
         req.setValue("RaMtv/1.0", forHTTPHeaderField: "User-Agent")
         let (data, _) = try await URLSession.shared.data(for: req)
         let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
         let id = src.id
-        return await Task.detached(priority: .userInitiated) { M3UParser.parse(text, sourceId: id) }.value
+        return M3UParser.parse(text, sourceId: id)
     }
 
     func episodes(for item: Item) async -> [Episode] {
@@ -141,9 +231,7 @@ final class AppStore: ObservableObject {
     }
 
     private func touchRecents(_ item: Item) {
-        recents.removeAll { $0.id == item.id }
-        recents.insert(item, at: 0)
-        if recents.count > 20 { recents.removeLast(recents.count - 20) }
+        recents = RecentsPolicy.touch(item, in: recents)
         if let d = try? JSONEncoder().encode(recents) { defaults.set(d, forKey: "recents") }
     }
 
@@ -221,6 +309,16 @@ final class AppStore: ObservableObject {
         if let d = try? JSONEncoder().encode(sources) { defaults.set(d, forKey: "sources") }
     }
 
+    private func saveStatus() {
+        let m = Dictionary(uniqueKeysWithValues: sourceStatus.map { ($0.key.uuidString, $0.value) })
+        if let d = try? JSONEncoder().encode(m) { defaults.set(d, forKey: "sourceStatus") }
+    }
+
+    /// Size of the saved library on disk, in bytes.
+    var cacheSize: Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: cacheURL.path)[.size] as? Int64) ?? 0
+    }
+
     private var cacheURL: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("items.json")
     }
@@ -233,25 +331,13 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func loadCache() -> [Item]? {
-        guard let d = try? Data(contentsOf: cacheURL) else { return nil }
-        return try? JSONDecoder().decode([Item].self, from: d)
-    }
-
-    private func setItems(_ new: [Item]) {
-        var seenIds = Set<String>()
-        let unique = new.filter { seenIds.insert($0.id).inserted }
-        items = unique
-        live = unique.filter { $0.kind == .live }
-        movies = unique.filter { $0.kind == .movie }
-        series = unique.filter { $0.kind == .series }
-        var seen = Set<String>()
-        var groups: [String] = []
-        for i in live {
-            if seen.insert(i.group).inserted { groups.append(i.group) }
-        }
-        liveGroups = groups
-        liveByGroup = Dictionary(grouping: live, by: { $0.group })
+    private func apply(_ c: Catalog) {
+        items = c.items
+        live = c.live
+        movies = c.movies
+        series = c.series
+        liveGroups = c.liveGroups
+        liveByGroup = c.liveByGroup
         itemsVersion += 1
     }
 

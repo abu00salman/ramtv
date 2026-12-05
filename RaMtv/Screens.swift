@@ -56,32 +56,63 @@ struct RootView: View {
 
 struct HomeView: View {
     @EnvironmentObject var store: AppStore
+    @AppStorage(HomeLayout.storageKey) private var layoutCode = HomeLayout.standard.encoded
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 if store.sources.isEmpty {
                     EmptyStateView()
+                } else if store.items.isEmpty && (store.restoring || store.loading) {
+                    VStack(alignment: .leading, spacing: 28) {
+                        RoundedRectangle(cornerRadius: 0)
+                            .fill(Color.gray.opacity(0.15))
+                            .frame(height: 420)
+                        SkeletonShelf(poster: false)
+                        SkeletonShelf()
+                    }
                 } else {
-                    VStack(alignment: .leading, spacing: 26) {
+                    LazyVStack(alignment: .leading, spacing: 26) {
                         FeaturedCarousel(items: store.featuredItems)
-                        ContinueShelf(items: store.recents.filter { $0.kind != .live })
-                        ShelfView(title: t("Recent Channels"), items: store.recents.filter { $0.kind == .live })
-                        ShelfView(title: t("Favorites"), items: store.favorites.isEmpty ? [] : store.favoriteItems)
-                        ShelfView(title: t("Movies"), items: Array(store.movies.prefix(24)))
-                        ShelfView(title: t("Series"), items: Array(store.series.prefix(24)))
-                        ForEach(Array(store.liveGroups.prefix(5)), id: \.self) { g in
-                            ShelfView(title: g, items: Array((store.liveByGroup[g] ?? []).prefix(20)))
-                        }
+                        ForEach(HomeLayout(encoded: layoutCode).visible) { section($0) }
                     }
                     .padding(.bottom, 24)
                 }
             }
             .ignoresSafeArea(edges: .top)
-            .background(Color(uiColor: .systemBackground))
+            .ramBackground()
             .toolbarBackground(.hidden, for: .navigationBar)
             .quickAppearanceToggle()
+            .refreshable { await store.refresh() }
             .navigationDestination(for: Item.self) { SeriesDetailView(item: $0) }
+        }
+    }
+
+    /// Titles already shown higher up are not repeated in the generic rows.
+    private var shownAbove: Set<String> {
+        Set(store.recents.map(\.id) + store.watchLater)
+    }
+
+    @ViewBuilder private func section(_ s: HomeSection) -> some View {
+        switch s {
+        case .continueWatching:
+            ContinueShelf(items: store.recents.filter { $0.kind != .live })
+        case .watchLater:
+            ShelfView(title: s.title, items: store.watchLaterItems)
+        case .recentChannels:
+            ShelfView(title: s.title, items: store.recents.filter { $0.kind == .live })
+        case .favorites:
+            ShelfView(title: s.title, items: store.favorites.isEmpty ? [] : store.favoriteItems)
+        case .movies:
+            let skip = shownAbove
+            ShelfView(title: s.title, items: Array(store.movies.lazy.filter { !skip.contains($0.id) }.prefix(24)))
+        case .series:
+            let skip = shownAbove
+            ShelfView(title: s.title, items: Array(store.series.lazy.filter { !skip.contains($0.id) }.prefix(24)))
+        case .channelGroups:
+            ForEach(Array(store.liveGroups.prefix(5)), id: \.self) { g in
+                ShelfView(title: g, items: Array((store.liveByGroup[g] ?? []).prefix(20)))
+            }
         }
     }
 }
@@ -134,12 +165,17 @@ struct LiveView: View {
     @EnvironmentObject var store: AppStore
     @State private var group: String? = nil
     @State private var favOnly = false
+    @State private var query = ""
     @AppStorage("liveLayout") private var liveLayout = "list"
 
     private var filtered: [Item] {
-        if favOnly { return store.live.filter { store.favorites.contains($0.id) } }
-        if let g = group { return store.liveByGroup[g] ?? [] }
-        return store.live
+        let base: [Item]
+        if favOnly { base = store.live.filter { store.favorites.contains($0.id) } }
+        else if let g = group { base = store.liveByGroup[g] ?? [] }
+        else { base = store.live }
+        let q = SearchText.normalize(query.trimmed)
+        guard !q.isEmpty else { return base }
+        return base.filter { SearchText.normalize($0.name).contains(q) }
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -188,8 +224,9 @@ struct LiveView: View {
                 }
                 .overlay { if channels.isEmpty { Text(t("No channels")).foregroundStyle(.secondary) } }
             }
-            .background(Color(uiColor: .systemBackground))
+            .ramBackground()
             .navigationTitle(t("Live"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: t("Search channels"))
             .quickAppearanceToggle()
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -223,7 +260,9 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let w = (geo.size.width - 32 - 24) / 3
+                // 3 columns on iPhone, more on iPad and in landscape (about 140 pt per poster).
+                let cols = max(3, Int((geo.size.width - 32 + 12) / 152))
+                let w = (geo.size.width - 32 - CGFloat(cols - 1) * 12) / CGFloat(cols)
                 ScrollView {
                     Picker("", selection: $tab) {
                         Text(t("Movies")).tag(0)
@@ -231,13 +270,13 @@ struct LibraryView: View {
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16).padding(.top, 8)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 16) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 16) {
                         ForEach(shown) { PosterCard(item: $0, width: w) }
                     }
                     .padding(16)
                 }
             }
-            .background(Color(uiColor: .systemBackground))
+            .ramBackground()
             .navigationTitle(t("Library"))
             .quickAppearanceToggle()
             .toolbar {
@@ -297,7 +336,7 @@ struct SeriesDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemBackground))
+        .ramBackground()
         .navigationTitle(item.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -322,7 +361,7 @@ struct SearchView: View {
                 }
             }
             .listStyle(.plain)
-            .background(Color(uiColor: .systemBackground))
+            .ramBackground()
             .task(id: query) {
                 let q = query
                 guard q.trimmed.count >= 2 else { results = []; return }
@@ -355,19 +394,45 @@ struct SearchView: View {
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     @State private var showAdd = false
-    @AppStorage("tmdbKey") private var tmdbKey = ""
     @AppStorage("appLanguage") private var language = AppLanguage.system.rawValue
     @AppStorage("liveLayout") private var liveLayout = "list"
     @AppStorage("appAppearance") private var appearance = AppAppearance.dark.rawValue
 
+    private var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return b.isEmpty ? v : "\(v) (\(b))"
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    ForEach(store.sources) { s in
+                        SourceStatusRow(source: s, status: store.sourceStatus[s.id])
+                    }
+                    .onDelete { store.remove(at: $0) }
+                    .onMove { store.moveSources(from: $0, to: $1) }
+                    Button { showAdd = true } label: { Label(t("Add Source"), systemImage: "plus.circle.fill") }
+                    Button { Task { await store.refresh() } } label: {
+                        HStack {
+                            Label(t("Refresh"), systemImage: "arrow.clockwise")
+                            if store.loading { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(store.loading)
+                } header: {
+                    Text(t("Sources"))
+                } footer: {
+                    if let e = store.error { Text(e).foregroundStyle(.red) }
+                }
+
                 Section(t("Appearance")) {
                     Picker(t("Display mode"), selection: $appearance) {
-                        Text(t("Night mode")).tag(AppAppearance.dark.rawValue)
-                        Text(t("Day mode")).tag(AppAppearance.light.rawValue)
                         Text(t("Follow system")).tag(AppAppearance.system.rawValue)
+                        Text(t("Day mode")).tag(AppAppearance.light.rawValue)
+                        Text(t("Night mode")).tag(AppAppearance.dark.rawValue)
+                        Text(t("OLED black")).tag(AppAppearance.oled.rawValue)
                     }
                     Picker(t("Language"), selection: $language) {
                         Text(t("System language")).tag(AppLanguage.system.rawValue)
@@ -379,63 +444,122 @@ struct SettingsView: View {
                         Text(t("List")).tag("list")
                         Text(t("Grid")).tag("grid")
                     }
-                }
-                Section(t("Sources")) {
-                    ForEach(store.sources) { s in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name).font(.headline)
-                            Text(s.type == .demo ? t("Demo") : (URL(string: s.url)?.host ?? t("Playlist URL")))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    .onDelete { store.remove(at: $0) }
-                    Button { showAdd = true } label: { Label(t("Add Source"), systemImage: "plus.circle.fill") }
-                    Button { Task { await store.refresh() } } label: {
-                        HStack {
-                            Label(t("Refresh"), systemImage: "arrow.clockwise")
-                            if store.loading { Spacer(); ProgressView() }
-                        }
+                    NavigationLink { HomeLayoutSettingsView() } label: {
+                        Label(t("Home rows"), systemImage: "rectangle.grid.1x2")
                     }
                 }
+
+                Section(t("Storage")) {
+                    LabeledContent(t("Saved library"),
+                                   value: ByteCountFormatter.string(fromByteCount: store.cacheSize, countStyle: .file))
+                    Button(t("Clear artwork cache")) { ArtworkService.shared.clear() }
+                }
+
                 Section {
                     NavigationLink { DiagnosticsView() } label: {
                         Label(t("Diagnostics"), systemImage: "speedometer")
                     }
+                    NavigationLink { AdvancedSettingsView() } label: {
+                        Label(t("Advanced"), systemImage: "slider.horizontal.3")
+                    }
                 }
-                if let e = store.error {
-                    Section { Text(e).font(.footnote).foregroundStyle(.red) }
-                }
-                Section {
-                    TextField(t("TMDB API key (optional)"), text: $tmdbKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button(t("Clear artwork cache")) { ArtworkService.shared.clear() }
-                } header: {
-                    Text(t("Artwork"))
-                } footer: {
-                    Text(t("Posters and channel logos are fetched automatically. For best movie and series posters, add a free API key from themoviedb.org (Settings > API), then restart the app."))
-                }
+
                 Section(t("About")) {
                     Text(t("RaM tv is a player only. It does not provide or include any channels, playlists or content. Use only sources you are authorized to access."))
                         .font(.footnote).foregroundStyle(.secondary)
-                    Link(t("Series metadata: TVmaze") + " (CC BY-SA)", destination: URL(string: "https://www.tvmaze.com/api")!)
-                        .font(.caption)
-                    Text(t("This product uses the TMDB API but is not endorsed or certified by TMDB."))
-                        .font(.caption2).foregroundStyle(.secondary)
-                    HStack {
-                        Text("RaM tv")
-                        Spacer()
-                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2")
-                            .foregroundStyle(.secondary)
-                    }
+                    LabeledContent("RaM tv", value: version)
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemBackground))
+            .ramBackground()
             .navigationTitle(t("Settings"))
             .quickAppearanceToggle()
+            .toolbar {
+                if store.sources.count > 1 {
+                    ToolbarItem(placement: .navigationBarTrailing) { EditButton() }
+                }
+            }
             .sheet(isPresented: $showAdd) { AddSourceView() }
         }
+    }
+}
+
+/// One source with what the last refresh found: item count, last update, subscription end, error.
+struct SourceStatusRow: View {
+    let source: Source
+    let status: SourceStatus?
+
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f
+    }()
+
+    private var detail: String {
+        var parts: [String] = []
+        if let st = status {
+            if st.itemCount > 0 { parts.append("\(st.itemCount) " + t("items")) }
+            if let d = st.lastSuccess {
+                let f = Self.relative
+                f.locale = AppLanguage.selected.locale
+                parts.append(t("Updated") + " " + f.localizedString(for: d, relativeTo: Date()))
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(status?.error != nil ? Color.red : (status?.isExpired == true ? Color.orange : Color.green))
+                    .frame(width: 8, height: 8)
+                    .opacity(status == nil ? 0 : 1)
+                Text(source.name).font(.headline)
+            }
+            Text(source.type == .demo ? t("Demo") : (URL(string: source.url)?.host ?? source.url))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if !detail.isEmpty {
+                Text(detail).font(.caption2).foregroundStyle(.secondary)
+            }
+            if let exp = status?.expiry {
+                Text((exp < Date() ? t("Subscription ended") : t("Subscription ends")) + " "
+                     + exp.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(AppLanguage.selected.locale)))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(exp < Date() ? .red : (exp.timeIntervalSinceNow < 7 * 86400 ? .orange : .secondary))
+            }
+            if let e = status?.error {
+                Text(e).font(.caption2).foregroundStyle(.red).lineLimit(2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Options most people never need.
+struct AdvancedSettingsView: View {
+    @AppStorage("tmdbKey") private var tmdbKey = ""
+
+    var body: some View {
+        List {
+            Section {
+                TextField(t("TMDB API key (optional)"), text: $tmdbKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text(t("Artwork"))
+            } footer: {
+                Text(t("Posters and channel logos are fetched automatically. For best movie and series posters, add a free API key from themoviedb.org (Settings > API), then restart the app."))
+            }
+            Section(t("Credits")) {
+                Link(t("Series metadata: TVmaze") + " (CC BY-SA)", destination: URL(string: "https://www.tvmaze.com/api")!)
+                    .font(.caption)
+                Text(t("This product uses the TMDB API but is not endorsed or certified by TMDB."))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(t("Advanced"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

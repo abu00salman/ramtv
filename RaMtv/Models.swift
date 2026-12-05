@@ -3,7 +3,8 @@ import Security
 import SwiftUI
 
 extension Color {
-    static let ram = Color(red: 0, green: 0.341, blue: 1)
+    /// RaM Blue #2454FF
+    static let ram = Color(red: 0x24 / 255.0, green: 0x54 / 255.0, blue: 1)
 }
 
 extension String {
@@ -216,11 +217,16 @@ struct XtreamClient {
         return m
     }
 
-    func fetchAll(sourceId: UUID) async throws -> [Item] {
+    func fetchAll(sourceId: UUID) async throws -> SourceLoad {
+        var expiry: Date?
+        var maxConnections: Int?
         if let root = try await call() as? [String: Any],
-           let info = root["user_info"] as? [String: Any],
-           s(info["auth"]) == "0" {
-            throw NSError(domain: "RaMtv", code: 401, userInfo: [NSLocalizedDescriptionKey: "Login failed. Check username and password."])
+           let info = root["user_info"] as? [String: Any] {
+            if s(info["auth"]) == "0" {
+                throw NSError(domain: "RaMtv", code: 401, userInfo: [NSLocalizedDescriptionKey: t("Login failed. Check username and password.")])
+            }
+            if let ts = Double(s(info["exp_date"])), ts > 0 { expiry = Date(timeIntervalSince1970: ts) }
+            maxConnections = Int(s(info["max_connections"]))
         }
 
         async let lc = try? call("get_live_categories")
@@ -266,7 +272,7 @@ struct XtreamClient {
                             group: scm[s(d["category_id"])] ?? "Series",
                             url: nil, kind: .series, seriesId: id, sourceId: sourceId))
         }
-        return out
+        return SourceLoad(items: out, expiry: expiry, maxConnections: maxConnections)
     }
 
     func episodes(seriesId: String) async throws -> [Episode] {

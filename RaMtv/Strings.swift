@@ -38,7 +38,17 @@ private let arabic: [String: String] = [
     "Retry": "إعادة المحاولة",
     "No connection to the server. Check your internet and try again.": "لا يوجد اتصال بالسيرفر. تحقق من الإنترنت ثم أعد المحاولة.",
     "The server refused this link. Check your subscription or login.": "رفض السيرفر هذا الرابط. تحقق من الاشتراك أو بيانات الدخول.",
-    "This link no longer exists on the server.": "هذا الرابط لم يعد موجودًا على السيرفر."
+    "This link no longer exists on the server.": "هذا الرابط لم يعد موجودًا على السيرفر.",
+    "Login failed. Check username and password.": "فشل تسجيل الدخول. تحقق من اسم المستخدم وكلمة المرور.",
+    "Watch Later": "المشاهدة لاحقاً", "Remove from Watch Later": "إزالة من المشاهدة لاحقاً",
+    "Add to Favorites": "إضافة إلى المفضلة", "Remove from Favorites": "إزالة من المفضلة",
+    "Channel groups": "مجموعات القنوات", "Home rows": "أقسام الرئيسية",
+    "Drag to reorder. Switch off rows you don't need.": "اسحب لإعادة الترتيب، وأوقف الأقسام التي لا تحتاجها.",
+    "Reset to default": "استعادة الترتيب الافتراضي", "OLED black": "أسود OLED",
+    "Storage": "التخزين", "Saved library": "المكتبة المحفوظة", "Advanced": "متقدم", "Credits": "المصادر والحقوق",
+    "items": "عنصر", "Updated": "حُدّث", "Subscription ends": "ينتهي الاشتراك", "Subscription ended": "انتهى الاشتراك",
+    "Search channels": "ابحث في القنوات",
+    "Sleep timer": "مؤقت الإيقاف", "Off": "إيقاف", "min": "دقيقة"
 ]
 
 enum AppLanguage: String, CaseIterable, Identifiable {

@@ -12,7 +12,7 @@ struct PosterCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ArtThumb(item: item, fit: item.kind == .live)
                 .frame(width: width, height: height)
-                .background(Color(uiColor: .secondarySystemBackground))
+                .background(Color.gray.opacity(0.15))
                 .overlay(alignment: .bottom) {
                     if item.kind != .live, let f = ResumeStore.fraction(item.id) {
                         GeometryReader { g in
@@ -27,18 +27,52 @@ struct PosterCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             Text(item.displayTitle)
                 .font(.caption.weight(.medium))
-                .lineLimit(1)
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
                 .frame(width: width, alignment: .leading)
         }
     }
 
     var body: some View {
-        if item.seriesId != nil {
-            NavigationLink(value: item) { content }.buttonStyle(.plain)
-        } else {
-            Button { store.play(item) } label: { content }.buttonStyle(.plain)
+        Group {
+            if item.seriesId != nil {
+                NavigationLink(value: item) { content }.buttonStyle(.plain)
+            } else {
+                Button { store.play(item) } label: { content }.buttonStyle(.plain)
+            }
+        }
+        .itemContextMenu(item)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(item.displayTitle)
+    }
+}
+
+/// Long-press actions shared by every card.
+struct ItemContextMenu: ViewModifier {
+    @EnvironmentObject var store: AppStore
+    let item: Item
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if item.seriesId == nil {
+                Button { store.play(item) } label: { Label(t("Play"), systemImage: "play.fill") }
+            }
+            Button { store.toggleFavorite(item) } label: {
+                Label(store.isFavorite(item) ? t("Remove from Favorites") : t("Add to Favorites"),
+                      systemImage: store.isFavorite(item) ? "heart.slash" : "heart")
+            }
+            if item.kind != .live {
+                Button { store.toggleWatchLater(item) } label: {
+                    Label(store.isInWatchLater(item) ? t("Remove from Watch Later") : t("Watch Later"),
+                          systemImage: store.isInWatchLater(item) ? "clock.badge.xmark" : "clock")
+                }
+            }
         }
     }
+}
+
+extension View {
+    func itemContextMenu(_ item: Item) -> some View { modifier(ItemContextMenu(item: item)) }
 }
 
 struct ShelfView: View {
@@ -142,7 +176,6 @@ struct EmptyStateView: View {
                 Text(t("Add Source")).font(.headline).frame(maxWidth: 260).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            Button(t("Try Demo")) { store.addDemo() }
         }
         .padding(32)
         .frame(maxWidth: .infinity, minHeight: 640)

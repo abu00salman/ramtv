@@ -97,13 +97,23 @@ private struct FeaturedPage: View {
                     } else {
                         Button { store.play(item) } label: { playLabel }
                     }
-                    Button { store.toggleFavorite(item) } label: {
-                        Image(systemName: store.isFavorite(item) ? "checkmark" : "plus")
-                            .font(.title3.weight(.bold))
-                            .frame(width: 52, height: 52)
-                            .background(.ultraThinMaterial, in: Circle())
+                    if item.kind == .live {
+                        Button { store.toggleFavorite(item) } label: {
+                            Image(systemName: store.isFavorite(item) ? "heart.fill" : "heart")
+                                .font(.title3.weight(.bold))
+                                .frame(width: 52, height: 52)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .accessibilityLabel(store.isFavorite(item) ? t("Remove from Favorites") : t("Add to Favorites"))
+                    } else {
+                        Button { store.toggleWatchLater(item) } label: {
+                            Image(systemName: store.isInWatchLater(item) ? "checkmark" : "plus")
+                                .font(.title3.weight(.bold))
+                                .frame(width: 52, height: 52)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .accessibilityLabel(store.isInWatchLater(item) ? t("Remove from Watch Later") : t("Watch Later"))
                     }
-                    .accessibilityLabel(t("Favorites"))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
@@ -146,7 +156,7 @@ struct ContinueCard: View {
         return ZStack(alignment: .bottomLeading) {
             ArtThumb(item: item, fit: item.kind == .live)
                 .frame(width: width, height: width * 9 / 16)
-                .background(Color(uiColor: .secondarySystemBackground))
+                .background(Color.gray.opacity(0.15))
                 .clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
             HStack(spacing: 8) {
@@ -248,7 +258,7 @@ struct SeeAllView: View {
             }
             .padding(16)
         }
-        .background(Color(uiColor: .systemBackground))
+        .ramBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
