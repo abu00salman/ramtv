@@ -48,7 +48,9 @@ private let arabic: [String: String] = [
     "Storage": "التخزين", "Saved library": "المكتبة المحفوظة", "Advanced": "متقدم", "Credits": "المصادر والحقوق",
     "items": "عنصر", "Updated": "حُدّث", "Subscription ends": "ينتهي الاشتراك", "Subscription ended": "انتهى الاشتراك",
     "Search channels": "ابحث في القنوات",
-    "Sleep timer": "مؤقت الإيقاف", "Off": "إيقاف", "min": "دقيقة"
+    "Sleep timer": "مؤقت الإيقاف",
+    "Checking the source...": "جارٍ فحص المصدر...", "Save anyway": "حفظ على أي حال",
+    "The source answered but has no channels or titles.": "استجاب المصدر لكنه لا يحتوي على قنوات أو محتوى.", "Off": "إيقاف", "min": "دقيقة"
 ]
 
 enum AppLanguage: String, CaseIterable, Identifiable {

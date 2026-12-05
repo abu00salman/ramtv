@@ -571,6 +571,35 @@ struct AddSourceView: View {
     @State private var url = ""
     @State private var user = ""
     @State private var pass = ""
+    @State private var checking = false
+    @State private var problem: String?
+
+    @State private var draft: Source?
+
+    private func makeSource() -> Source {
+        let fallback = type == .m3u ? "Playlist" : "Server"
+        var s = Source(name: name.trimmed.isEmpty ? fallback : name.trimmed,
+                       type: type, url: url.trimmed, username: user.trimmed)
+        if let d = draft { s.id = d.id }
+        return s
+    }
+
+    /// Tries the source first, so a typo is caught here instead of as an empty library.
+    private func checkThenSave() async {
+        let s = makeSource()
+        draft = s
+        if s.type == .xtream { Keychain.save(pass, for: s.id.uuidString) }
+        checking = true
+        problem = nil
+        let issue = await AppStore.check(s)
+        checking = false
+        if let issue { problem = issue } else { commit() }
+    }
+
+    private func commit() {
+        store.add(makeSource(), password: pass)
+        dismiss()
+    }
 
     private var valid: Bool {
         !url.trimmed.isEmpty && (type == .m3u || (!user.trimmed.isEmpty && !pass.isEmpty))
@@ -595,20 +624,25 @@ struct AddSourceView: View {
                         .autocorrectionDisabled()
                     SecureField(t("Password"), text: $pass)
                 }
+                if checking {
+                    HStack { ProgressView(); Text(t("Checking the source...")).foregroundStyle(.secondary) }
+                }
+                if let p = problem {
+                    Section {
+                        Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Button(t("Save anyway")) { commit() }
+                    }
+                }
             }
             .navigationTitle(t("Add Source"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(t("Cancel")) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("Cancel")) { draft.map { Keychain.delete($0.id.uuidString) }; dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(t("Save")) {
-                        let fallback = type == .m3u ? "Playlist" : "Server"
-                        let s = Source(name: name.trimmed.isEmpty ? fallback : name.trimmed,
-                                       type: type, url: url.trimmed, username: user.trimmed)
-                        store.add(s, password: pass)
-                        dismiss()
-                    }
-                    .disabled(!valid)
+                    Button(t("Save")) { Task { await checkThenSave() } }
+                        .disabled(!valid || checking)
                 }
             }
         }

@@ -192,6 +192,18 @@ final class AppStore: ObservableObject {
         loading = false
     }
 
+    /// Checks a new source before it is saved. Returns nil when it answered with content, else the reason.
+    nonisolated static func check(_ src: Source) async -> String? {
+        switch await load(src) {
+        case .success(let r):
+            if r.items.isEmpty { return t("The source answered but has no channels or titles.") }
+            if let e = r.expiry, e < Date() { return t("Subscription ended") }
+            return nil
+        case .failure(let e):
+            return e.localizedDescription
+        }
+    }
+
     nonisolated private static func load(_ src: Source) async -> Result<SourceLoad, Error> {
         do {
             switch src.type {
