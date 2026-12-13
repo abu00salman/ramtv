@@ -109,6 +109,8 @@ elif platform == "macos":
         with open(ent, "rb") as f:
             d = plistlib.load(f)
         d["com.apple.security.network.client"] = True
+        # Lets the phone add a source by QR code (small local web page on this Mac).
+        d["com.apple.security.network.server"] = True
         with open(ent, "wb") as f:
             plistlib.dump(d, f)
 
@@ -137,5 +139,23 @@ elif platform == "windows":
         s = read(p)
         s = s.replace('L"ramtv"', 'L"RaM tv"')
         write(p, s)
+
+elif platform == "linux":
+    p = "linux/runner/my_application.cc"
+    if not os.path.exists(p):
+        p = "linux/my_application.cc"
+    s = read(p)
+    s = s.replace('"ramtv"', '"RaM tv"')
+    s = re.sub(r"gtk_window_set_default_size\(window, \d+, \d+\)", "gtk_window_set_default_size(window, 1360, 820)", s)
+    write(p, s)
+    cm = "linux/CMakeLists.txt"
+    s = read(cm)
+    s = re.sub(r'set\(APPLICATION_ID "[^"]*"\)', 'set(APPLICATION_ID "com.ramzi.ramtv")', s)
+    # media_kit's static mimalloc download fails its checksum (GitHub regenerated the tarball);
+    # the system allocator is used instead.
+    if "MIMALLOC_USE_STATIC_LIBS" not in s:
+        s = s.replace("project(runner LANGUAGES CXX)",
+                      'project(runner LANGUAGES CXX)\nset(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "" FORCE)', 1)
+    write(cm, s)
 
 print("patched", platform)

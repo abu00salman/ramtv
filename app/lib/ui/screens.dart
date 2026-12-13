@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../device_profile.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -802,8 +803,12 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final tvLike =
-        defaultTargetPlatform == TargetPlatform.android && MediaQuery.of(context).size.width >= 900;
+    // TVs and computers show a QR code so the source can be typed on the phone instead.
+    final tvLike = DeviceProfile.isTelevision ||
+        (defaultTargetPlatform == TargetPlatform.android && MediaQuery.of(context).size.width >= 900) ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS;
     if (tvLike && !_lanStarted) {
       _lanStarted = true;
       _lan.onAdded = () {
