@@ -110,7 +110,7 @@ jobs:
     steps:
       - name: Build tools
         run: |
-          PKGS="git curl ca-certificates unzip xz-utils zip file jq clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev python3 python3-pil dpkg-dev"
+          PKGS="git curl ca-certificates unzip xz-utils zip file jq clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev libasound2-dev python3 python3-pil dpkg-dev"
           apt-get update
           if ! apt-get install -y --no-install-recommends $PKGS; then
             # Debian 11 left LTS: its security pool moved to archive.debian.org
