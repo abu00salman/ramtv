@@ -48,8 +48,7 @@ case "$MPV_SO" in
   libmpv.so.1) MPV_PKG=libmpv1 ;;
   *) MPV_PKG=libmpv2 ;;
 esac
-. /etc/os-release
-DIST="${ID}${VERSION_ID}"
+DIST=$(. /etc/os-release; echo "${ID}${VERSION_ID}")
 cat > "$PKG/DEBIAN/control" <<EOF
 Package: ramtv
 Version: ${VERSION}
