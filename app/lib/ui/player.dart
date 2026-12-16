@@ -1,3 +1,4 @@
+import 'package:window_manager/window_manager.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
@@ -125,13 +126,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_keepFocusOnControls);
+    FocusManager.instance.addEarlyKeyEventHandler(_ramFullscreenKeys);
     req = widget.req;
     final saved = store.prefs.getString('pref.aspect');
     _aspect = _Aspect.values
         .firstWhere((a) => a.name == saved, orElse: () => _Aspect.fit);
     _showHint = store.prefs.getBool('hint.player') != true;
     player = Player();
-    controller = VideoController(player);
+    controller = VideoController(player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: defaultTargetPlatform != TargetPlatform.linux,
+        hwdec: defaultTargetPlatform == TargetPlatform.linux ? 'no' : null,
+      ),
+    );
     WakelockPlus.enable();
 
     _subs.add(player.stream.playing.listen((v) {
@@ -230,6 +237,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     WakelockPlus.disable();
     FocusManager.instance.removeListener(_keepFocusOnControls);
+    FocusManager.instance.removeEarlyKeyEventHandler(_ramFullscreenKeys);
+    if (_ramFullscreenActive) {
+      unawaited(windowManager.setFullScreen(false));
+    }
     _rootFocus.dispose();
     _browseFocus.dispose();
     for (final n in _nodes.values) {
@@ -792,6 +803,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  // RaMFullscreenV2
+  bool _ramFullscreenBusy = false;
+  bool _ramFullscreenActive = false;
+
+  Future<void> _toggleNativeFullscreen() async {
+    if (_ramFullscreenBusy || !mounted) return;
+    _ramFullscreenBusy = true;
+    try {
+      await windowManager.ensureInitialized();
+      final current = await windowManager.isFullScreen();
+      if (!mounted) return;
+      final enable = _browsing || !current;
+      if (enable) {
+        _exitBrowse();
+        _hideControls();
+      }
+      await windowManager.setFullScreen(enable);
+      if (mounted) setState(() => _ramFullscreenActive = enable);
+    } catch (e) {
+      debugPrint('RaMFullscreen: $e');
+    } finally {
+      _ramFullscreenBusy = false;
+    }
+  }
+
+  KeyEventResult _ramFullscreenKeys(KeyEvent e) {
+    if (defaultTargetPlatform != TargetPlatform.linux ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.f11 ||
+        (_ramFullscreenActive &&
+         e.logicalKey == LogicalKeyboardKey.escape)) {
+      if (e is KeyDownEvent) unawaited(_toggleNativeFullscreen());
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     final k = e.logicalKey;
     if (e is KeyUpEvent) {
@@ -1051,6 +1102,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: _channelInfo(p, s),
           ),
         ],
+        if (_browsing && defaultTargetPlatform == TargetPlatform.linux)
+          PositionedDirectional(
+            end: gap + 12,
+            top: winTop + 12,
+            child: IconButton(
+              tooltip: 'Fullscreen',
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.black54,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.all(12),
+              ),
+              icon: const Icon(Icons.fullscreen_rounded, size: 32),
+              onPressed: () => unawaited(_toggleNativeFullscreen()),
+            ),
+          ),
         if (_controlsVisible && !_browsing) ..._controlsOverlay(p, s),
         if (_menu != null) _menuPanel(p, s),
       ],
@@ -1096,7 +1162,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onDoubleTap: () {
         if (_isDesktop) {
           final st = _videoState;
-          if (st != null) toggleFullscreen(st.context);
+          if (defaultTargetPlatform == TargetPlatform.linux) {
+              unawaited(_toggleNativeFullscreen());
+            } else if (st != null) {
+              toggleFullscreen(st.context);
+            }
         } else if (_canSeek) {
           _seekAccumulate(_tapX < size.width / 2 ? -1 : 1, repeat: false);
         }
@@ -1478,7 +1548,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
           s: s,
           onTap: () {
             final st = _videoState;
-            if (st != null) toggleFullscreen(st.context);
+            if (defaultTargetPlatform == TargetPlatform.linux) {
+              unawaited(_toggleNativeFullscreen());
+            } else if (st != null) {
+              toggleFullscreen(st.context);
+            }
           },
         ),
     ];
